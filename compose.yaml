@@ -1,0 +1,59 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ticket_booking
+      POSTGRES_USER: ticket
+      POSTGRES_PASSWORD: ticket
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ticket -d ticket_booking"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  migrate:
+    build:
+      context: .
+      args:
+        TARGET: migrate
+    environment:
+      DATABASE_URL: postgres://ticket:ticket@postgres:5432/ticket_booking?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      args:
+        TARGET: api
+    environment:
+      DATABASE_URL: postgres://ticket:ticket@postgres:5432/ticket_booking?sslmode=disable
+      HTTP_ADDR: :8080
+      BOOKING_HOLD_DURATION: 15m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "8080:8080"
+
+  worker:
+    build:
+      context: .
+      args:
+        TARGET: worker
+    environment:
+      DATABASE_URL: postgres://ticket:ticket@postgres:5432/ticket_booking?sslmode=disable
+      WORKER_POLL_INTERVAL: 1s
+      WORKER_BATCH_SIZE: 50
+      BOOKING_HOLD_DURATION: 15m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
